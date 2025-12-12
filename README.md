@@ -1,4 +1,8 @@
 # ETCD Web可视化管理器
+## 🌐 语言选择 / Language Selection
+
+- [中文文档 🇨🇳](README.md)
+- [English Documentation 🇺🇸](README_en.md)
 
 基于Web的ETCD可视化管理工具，支持Key/Value的增删改查、JSON格式化、数据导出等功能。
 
