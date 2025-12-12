@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETCD 可视化管理器</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body>
+    <div class="container">
+        <!-- 头部 -->
+        <header class="header">
+            <h1><i class="fas fa-database"></i> ETCD 可视化管理器</h1>
+            <div class="header-right">
+                <div class="connection-status" id="connectionStatus">
+                    <span class="status-dot" id="statusDot"></span>
+                    <span id="statusText">连接状态</span>
+                </div>
+                <button class="btn btn-config" onclick="showConfigDialog()">
+                    <i class="fas fa-cog"></i> 配置
+                </button>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <!-- 左侧列表区域 -->
+            <div class="left-panel">
+                <!-- 工具栏 -->
+                <div class="toolbar">
+                    <button class="btn btn-primary" onclick="refreshKeys()">
+                        <i class="fas fa-sync-alt"></i> 刷新
+                    </button>
+                    <button class="btn btn-success" onclick="showAddDialog()">
+                        <i class="fas fa-plus"></i> 添加
+                    </button>
+                    <button class="btn btn-warning" onclick="editSelected()">
+                        <i class="fas fa-edit"></i> 编辑
+                    </button>
+                    <button class="btn btn-danger" onclick="deleteSelected()">
+                        <i class="fas fa-trash"></i> 删除
+                    </button>
+                    <button class="btn btn-info" onclick="exportSelected()">
+                        <i class="fas fa-download"></i> 导出JSON
+                    </button>
+                </div>
+
+                <!-- 搜索和过滤 -->
+                <div class="filters">
+                    <div class="search-box">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="searchInput" placeholder="搜索Key..." oninput="debouncedSearch()">
+                    </div>
+                    <div class="filter-box">
+                        <label for="formatFilter">格式:</label>
+                        <select id="formatFilter" onchange="applyFilters()">
+                            <option value="all">全部</option>
+                            <option value="json">JSON</option>
+                            <option value="text">文本</option>
+                            <option value="binary">二进制</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 统计信息 -->
+                <div class="stats-bar" id="statsBar">
+                    <span id="statsText">统计信息加载中...</span>
+                </div>
+
+                <!-- Key列表 -->
+                <div class="key-list-container">
+                    <table class="key-list" id="keyList">
+                        <thead>
+                            <tr>
+                                <th width="50"><input type="checkbox" id="selectAll" onclick="toggleSelectAll()"></th>
+                                <th width="40%">Key</th>
+                                <th width="35%">Value Preview</th>
+                                <th width="10%">Type</th>
+                                <th width="15%">Size</th>
+                            </tr>
+                        </thead>
+                        <tbody id="keyListBody">
+                            <!-- Key列表将通过JavaScript动态加载 -->
+                        </tbody>
+                    </table>
+                    <div class="loading" id="loading">加载中...</div>
+                    <div class="empty-state" id="emptyState" style="display: none;">
+                        <i class="fas fa-inbox"></i>
+                        <p>没有找到Key</p>
+                    </div>
+                </div>
+
+                <!-- 状态栏 -->
+                <div class="status-bar" id="statusBar">
+                    就绪
+                </div>
+            </div>
+
+            <!-- 右侧详情区域 -->
+            <div class="right-panel">
+                <div class="detail-card">
+                    <h3><i class="fas fa-info-circle"></i> Key 详情</h3>
+
+                    <div class="detail-section">
+                        <label>Key:</label>
+                        <div class="key-display" id="detailKey">-</div>
+                    </div>
+
+                    <div class="detail-meta">
+                        <div class="meta-item">
+                            <span class="meta-label">Type:</span>
+                            <span class="meta-value" id="detailType">-</span>
+                        </div>
+                        <div class="meta-item">
+                            <span class="meta-label">Size:</span>
+                            <span class="meta-value" id="detailSize">-</span>
+                        </div>
+                    </div>
+
+                    <div class="detail-section">
+                        <label>Value:</label>
+                        <div class="value-toolbar">
+                            <button class="btn btn-sm" onclick="toggleFormat()" id="formatBtn" disabled>
+                                <i class="fas fa-code"></i> 格式化/原始
+                            </button>
+                            <button class="btn btn-sm" onclick="copyDetail('value')">
+                                <i class="fas fa-copy"></i> 复制Value
+                            </button>
+                            <button class="btn btn-sm" onclick="validateCurrentJson()" id="validateBtn">
+                                <i class="fas fa-check-circle"></i> 验证JSON
+                            </button>
+                        </div>
+                        <div class="value-container">
+                            <pre id="detailValue" class="value-display">选择Key查看详情</pre>
+                        </div>
+                    </div>
+
+                    <div class="detail-actions">
+                        <button class="btn" onclick="copyDetail('key')">
+                            <i class="fas fa-copy"></i> 复制Key
+                        </button>
+                        <button class="btn btn-warning" onclick="editCurrent()">
+                            <i class="fas fa-edit"></i> 编辑
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加/编辑对话框 -->
+    <div class="modal" id="editDialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="dialogTitle">添加 Key</h3>
+                <button class="close-btn" onclick="closeDialog()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="editKey">Key:</label>
+                    <input type="text" id="editKey" class="form-control" placeholder="输入Key...">
+                </div>
+                <div class="form-group">
+                    <label for="editValue">Value:</label>
+                    <div class="value-toolbar">
+                        <button class="btn btn-sm" onclick="validateEditJson()" id="editValidateBtn">
+                            <i class="fas fa-check-circle"></i> 验证JSON
+                        </button>
+                        <button class="btn btn-sm" onclick="formatEditJson()">
+                            <i class="fas fa-code"></i> 格式化JSON
+                        </button>
+                    </div>
+                    <textarea id="editValue" class="form-control" rows="15" placeholder="输入Value..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn" onclick="closeDialog()">取消</button>
+                <button class="btn btn-primary" onclick="saveKey()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 配置对话框 -->
+    <div class="modal" id="configDialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-cog"></i> 系统配置</h3>
+                <button class="close-btn" onclick="closeConfigDialog()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="config-tabs">
+                    <button class="config-tab active" onclick="showConfigTab('etcd')">ETCD配置</button>
+                    <button class="config-tab" onclick="showConfigTab('web')">Web服务</button>
+                    <button class="config-tab" onclick="showConfigTab('features')">功能设置</button>
+                </div>
+
+                <!-- ETCD配置 -->
+                <div class="config-tab-content active" id="etcdConfig">
+                    <div class="form-group">
+                        <label for="configEndpoint">ETCD端点:</label>
+                        <input type="text" id="configEndpoint" class="form-control"
+                            placeholder="例如: 127.0.0.1:2379">
+                    </div>
+                    <div class="form-group">
+                        <label for="configUsername">用户名:</label>
+                        <input type="text" id="configUsername" class="form-control" placeholder="用户名（可选）">
+                    </div>
+                    <div class="form-group">
+                        <label for="configPassword">密码:</label>
+                        <input type="password" id="configPassword" class="form-control" placeholder="密码（可选）">
+                        <small class="text-muted">留空表示不修改密码</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="configEtcdctlPath">etcdctl路径:</label>
+                        <input type="text" id="configEtcdctlPath" class="form-control"
+                            placeholder="例如: etcdctl.exe 或 /usr/bin/etcdctl">
+                    </div>
+                </div>
+
+                <!-- Web服务配置 -->
+                <div class="config-tab-content" id="webConfig">
+                    <div class="form-group">
+                        <label for="configHost">监听地址:</label>
+                        <input type="text" id="configHost" class="form-control" placeholder="例如: 0.0.0.0">
+                        <small class="text-muted">0.0.0.0表示监听所有网络接口</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="configPort">监听端口:</label>
+                        <input type="number" id="configPort" class="form-control" placeholder="例如: 5000" min="1"
+                            max="65535">
+                        <small class="text-muted">端口修改后需要重启应用生效</small>
+                    </div>
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="configDebug"> 启用调试模式
+                            <small class="text-muted">调试模式会显示更多日志信息</small>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 功能设置 -->
+                <div class="config-tab-content" id="featuresConfig">
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="configEnableTest"> 启用连接测试
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="configEnableValidation"> 启用JSON验证
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label for="configDefaultFormat">默认显示格式:</label>
+                        <select id="configDefaultFormat" class="form-control">
+                            <option value="all">全部</option>
+                            <option value="json">JSON</option>
+                            <option value="text">文本</option>
+                            <option value="binary">二进制</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="config-info">
+                    <small class="text-muted">
+                        <i class="fas fa-info-circle"></i> 配置文件: <span id="configFilePath">{{ config_file }}</span>
+                    </small>
+                </div>
+
+                <div class="config-test">
+                    <button class="btn btn-sm" onclick="testCurrentConfig()">
+                        <i class="fas fa-plug"></i> 测试当前配置
+                    </button>
+                    <div id="configTestResult" class="test-result"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn" onclick="closeConfigDialog()">取消</button>
+                <button class="btn btn-success" onclick="saveConfig()">
+                    <i class="fas fa-save"></i> 保存配置
+                </button>
+                <button class="btn btn-primary" onclick="saveAndRestart()">
+                    <i class="fas fa-redo"></i> 保存并重启
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 删除确认对话框 -->
+    <div class="modal" id="deleteDialog">
+        <div class="modal-content small">
+            <div class="modal-header">
+                <h3>确认删除</h3>
+            </div>
+            <div class="modal-body">
+                <p id="deleteMessage">确定要删除选中的Key吗？</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn" onclick="closeDeleteDialog()">取消</button>
+                <button class="btn btn-danger" onclick="confirmDelete()">删除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 脚本 -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+
+</html>
